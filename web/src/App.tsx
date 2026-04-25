@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Tesseract from "tesseract.js";
 import { supabase } from "./lib/supabase";
-import { parseReceiptText } from "./lib/receiptParser";
+import { detectReceiptStore, parseReceiptText } from "./lib/receiptParser";
 
 type AuthMode = "signin" | "signup";
 type Page = "home" | "freshness" | "storage" | "receipts" | "history" | "settings";
@@ -440,6 +440,33 @@ function findMatchingProduct(itemName: string, products: ProductReference[]): Pr
   return match;
 }
 
+function daysSincePurchase(purchasedAt: string) {
+  const purchased = new Date(`${purchasedAt}T00:00:00`);
+  const today = new Date();
+  const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+
+  return Math.max(
+    0,
+    Math.floor((todayStart.getTime() - purchased.getTime()) / (1000 * 60 * 60 * 24))
+  );
+}
+
+function getFreshnessState(
+  matchedProduct: ProductReference | null,
+  purchasedAt: string
+): PantryLot["freshness_state"] {
+  if (!matchedProduct?.freshness_max_days) return "needs_review";
+
+  const daysOld = daysSincePurchase(purchasedAt);
+  const daysLeft = matchedProduct.freshness_max_days - daysOld;
+  const reviewWindow = Math.max(2, Math.ceil(matchedProduct.freshness_max_days * 0.25));
+
+  if (daysLeft < 0) return "needs_review";
+  if (daysLeft <= reviewWindow) return "expiring_soon";
+
+  return "fresh";
+}
+
 export default function App() {
   const [mode, setMode] = useState<AuthMode>("signup");
   const [page, setPage] = useState<Page>("home");
@@ -669,10 +696,12 @@ export default function App() {
 
       const result = await Tesseract.recognize(imageSource, "eng");
       const extractedText = result.data.text?.trim() ?? "";
+      const detectedStore = detectReceiptStore(extractedText);
+      const sourceStore = detectedStore ?? receipt.source_store ?? "Manual Upload";
 
       const { error: updateError } = await supabase
         .from("receipts")
-        .update({ ocr_text: extractedText })
+        .update({ ocr_text: extractedText, source_store: sourceStore })
         .eq("id", receipt.id)
         .eq("user_id", userId);
 
@@ -717,8 +746,9 @@ export default function App() {
       await loadReceipts(userId);
 
       if (parsedItems.length > 0) {
+        const storeMessage = detectedStore ? `${detectedStore} was detected` : "store was not detected";
         setReceiptUploadMessage(
-          `Receipt uploaded, OCR completed, and ${parsedItems.length} grocery item(s) were parsed.`
+          `Receipt uploaded, OCR completed, ${storeMessage}, and ${parsedItems.length} grocery item(s) were parsed.`
         );
       } else {
         setReceiptUploadMessage(
@@ -817,6 +847,8 @@ export default function App() {
     const rows = receiptItems.map((item) => {
       const baseName = item.normalized_name?.trim() || item.raw_name.trim();
       const matchedProduct = findMatchingProduct(baseName, productList);
+      const purchasedAt = receipt.purchase_date ?? new Date().toISOString().slice(0, 10);
+      const freshnessState = getFreshnessState(matchedProduct, purchasedAt);
 
       return {
         user_id: userId,
@@ -826,13 +858,18 @@ export default function App() {
         source_type: "receipt" as const,
         source_store: receipt.source_store ?? "Manual Upload",
         receipt_id: receipt.id,
-        purchased_at: receipt.purchase_date ?? new Date().toISOString().slice(0, 10),
+        purchased_at: purchasedAt,
         quantity_original: item.quantity ?? 1,
         quantity_unit: item.unit ?? "count",
         estimated_remaining_pct: 100,
-        freshness_state: matchedProduct ? "fresh" : "needs_review",
+        freshness_state: freshnessState,
         storage_type: matchedProduct?.default_storage_type ?? null,
-        review_reason: matchedProduct ? null : "No matching product reference rule found",
+        review_reason:
+          freshnessState === "needs_review"
+            ? matchedProduct
+              ? "Past expected storage timeline; review before using"
+              : "No matching product reference rule found"
+            : null,
       };
     });
 
@@ -1043,6 +1080,7 @@ export default function App() {
                       id="receipt-file"
                       type="file"
                       accept="image/png,image/jpeg,image/jpg,image/webp"
+                      capture="environment"
                       style={{ display: "none" }}
                       onChange={(e) => setReceiptFile(e.target.files?.[0] ?? null)}
                     />

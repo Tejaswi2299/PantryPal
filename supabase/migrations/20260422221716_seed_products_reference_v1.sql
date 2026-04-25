@@ -7,44 +7,42 @@ insert into public.products_reference (
   placement_notes
 )
 values
-  (
-    'spinach',
-    'produce',
-    'refrigerated',
-    3,
-    5,
-    'Keep refrigerated and use quickly after purchase.'
-  ),
-  (
-    'eggs',
-    'dairy',
-    'refrigerated',
-    21,
-    28,
-    'Store refrigerated in original carton.'
-  ),
-  (
-    'milk',
-    'dairy',
-    'refrigerated',
-    5,
-    7,
-    'Keep refrigerated and use within a few days after opening.'
-  ),
-  (
-    'bread',
-    'bakery',
-    'shelf',
-    5,
-    7,
-    'Keep on shelf for short-term use; freeze for longer storage.'
-  ),
-  (
-    'rice',
-    'pantry',
-    'shelf',
-    90,
-    180,
-    'Store in a cool, dry shelf or pantry area.'
-  )
+  ('spinach', 'produce', 'refrigerated', 3, 5, 'Keep refrigerated and use quickly after purchase.'),
+  ('lettuce', 'produce', 'refrigerated', 3, 7, 'Keep refrigerated in a produce drawer.'),
+  ('mixed greens', 'produce', 'refrigerated', 3, 5, 'Keep refrigerated and review quickly once opened.'),
+  ('broccoli', 'produce', 'refrigerated', 3, 5, 'Keep refrigerated in the produce drawer.'),
+  ('carrots', 'produce', 'refrigerated', 14, 21, 'Keep refrigerated in a sealed bag or container.'),
+  ('tomatoes', 'produce', 'shelf', 3, 5, 'Keep at room temperature until ripe, then refrigerate if needed.'),
+  ('avocado', 'produce', 'shelf', 2, 5, 'Keep on shelf until ripe, then refrigerate to slow ripening.'),
+  ('bananas', 'produce', 'shelf', 3, 6, 'Keep at room temperature and review as they ripen.'),
+  ('apples', 'produce', 'refrigerated', 21, 42, 'Keep refrigerated for longer storage.'),
+  ('berries', 'produce', 'refrigerated', 2, 4, 'Keep refrigerated and use quickly.'),
+  ('strawberries', 'produce', 'refrigerated', 2, 4, 'Keep refrigerated and use quickly.'),
+  ('grapes', 'produce', 'refrigerated', 5, 7, 'Keep refrigerated in original packaging or a vented container.'),
+  ('onions', 'produce', 'shelf', 14, 30, 'Store in a cool, dry, ventilated shelf area.'),
+  ('potatoes', 'produce', 'shelf', 14, 30, 'Store in a cool, dark shelf area away from onions.'),
+  ('garlic', 'produce', 'shelf', 30, 60, 'Store in a cool, dry shelf area.'),
+  ('milk', 'dairy', 'refrigerated', 5, 7, 'Keep refrigerated and use within a few days after opening.'),
+  ('eggs', 'dairy', 'refrigerated', 21, 35, 'Store refrigerated in original carton.'),
+  ('cheese', 'dairy', 'refrigerated', 7, 21, 'Keep refrigerated and tightly wrapped.'),
+  ('yogurt', 'dairy', 'refrigerated', 7, 14, 'Keep refrigerated and follow package date.'),
+  ('butter', 'dairy', 'refrigerated', 30, 90, 'Keep refrigerated and sealed.'),
+  ('chicken', 'meat', 'refrigerated', 1, 2, 'Refrigerate promptly and cook within 1 to 2 days.'),
+  ('turkey', 'meat', 'refrigerated', 1, 2, 'Refrigerate promptly and cook within 1 to 2 days.'),
+  ('ground beef', 'meat', 'refrigerated', 1, 2, 'Refrigerate promptly and cook within 1 to 2 days.'),
+  ('beef', 'meat', 'refrigerated', 3, 5, 'Keep refrigerated and cook within a few days.'),
+  ('pork', 'meat', 'refrigerated', 3, 5, 'Keep refrigerated and cook within a few days.'),
+  ('salmon', 'seafood', 'refrigerated', 1, 2, 'Keep refrigerated and cook within 1 to 2 days.'),
+  ('shrimp', 'seafood', 'refrigerated', 1, 2, 'Keep refrigerated and cook within 1 to 2 days.'),
+  ('bread', 'bakery', 'shelf', 5, 7, 'Keep on shelf for short-term use; freeze for longer storage.'),
+  ('tortillas', 'bakery', 'shelf', 7, 14, 'Keep sealed; refrigerate after opening if package recommends it.'),
+  ('rice', 'pantry', 'shelf', 90, 180, 'Store in a cool, dry shelf or pantry area.'),
+  ('pasta', 'pantry', 'shelf', 90, 180, 'Store in a cool, dry shelf or pantry area.'),
+  ('flour', 'pantry', 'shelf', 60, 180, 'Store sealed in a cool, dry area.'),
+  ('cereal', 'pantry', 'shelf', 30, 90, 'Store sealed in a cool, dry shelf area.'),
+  ('beans', 'pantry', 'shelf', 90, 180, 'Store canned or dry beans in a cool, dry shelf area.'),
+  ('canned tomatoes', 'pantry', 'shelf', 180, 365, 'Store unopened cans in a cool, dry shelf area.'),
+  ('frozen vegetables', 'frozen', 'frozen', 60, 180, 'Keep frozen until use.'),
+  ('frozen fruit', 'frozen', 'frozen', 60, 180, 'Keep frozen until use.'),
+  ('ice cream', 'frozen', 'frozen', 30, 60, 'Keep frozen and sealed.')
 on conflict do nothing;
