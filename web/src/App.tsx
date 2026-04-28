@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Tesseract from "tesseract.js";
 import { supabase } from "./lib/supabase";
-import { detectReceiptStore, parseReceiptText } from "./lib/receiptParser";
+import { detectReceiptDate, detectReceiptStore, parseReceiptText } from "./lib/receiptParser";
 
 type AuthMode = "signin" | "signup";
-type Page = "home" | "freshness" | "storage" | "receipts" | "history" | "settings";
+type Page = "home" | "freshness" | "storage" | "categories" | "receipts" | "history" | "settings";
 
 type PantryLot = {
   id: string;
@@ -47,26 +47,89 @@ type ProductReference = {
 };
 
 const navItems: { key: Page; label: string; icon: string }[] = [
-  { key: "home", label: "Dashboard", icon: "⊞" },
-  { key: "freshness", label: "Freshness", icon: "◎" },
-  { key: "storage", label: "Storage", icon: "▣" },
-  { key: "receipts", label: "Receipts & Sync", icon: "≡" },
-  { key: "history", label: "History", icon: "↺" },
-  { key: "settings", label: "Settings", icon: "⊙" },
+  { key: "home", label: "Dashboard", icon: "D" },
+  { key: "freshness", label: "Freshness", icon: "F" },
+  { key: "storage", label: "Storage", icon: "S" },
+  { key: "categories", label: "Categories", icon: "C" },
+  { key: "receipts", label: "Receipts & Sync", icon: "R" },
+  { key: "history", label: "History", icon: "H" },
+  { key: "settings", label: "Settings", icon: "A" },
 ];
 
 const freshnessConfig = {
-  fresh: { label: "Fresh", dot: "#4ade80", bg: "rgba(74,222,128,0.1)", text: "#15803d" },
-  expiring_soon: { label: "Expiring Soon", dot: "#fb923c", bg: "rgba(251,146,60,0.1)", text: "#c2410c" },
-  needs_review: { label: "Needs Review", dot: "#a78bfa", bg: "rgba(167,139,250,0.1)", text: "#6d28d9" },
+  fresh: { label: "Fresh", dot: "#16a34a", bg: "#f0fdf4", text: "#166534", border: "#bbf7d0" },
+  expiring_soon: { label: "Expiring Soon", dot: "#d97706", bg: "#fffbeb", text: "#92400e", border: "#fde68a" },
+  needs_review: { label: "Needs Review", dot: "#7c3aed", bg: "#f5f3ff", text: "#5b21b6", border: "#ddd6fe" },
 };
 
 const storageConfig = {
-  shelf: { label: "Shelf", icon: "📦" },
-  refrigerated: { label: "Refrigerated", icon: "❄️" },
-  frozen: { label: "Frozen", icon: "🧊" },
-  unassigned: { label: "Unassigned", icon: "·" },
+  shelf: { label: "Shelf", icon: "Shelf" },
+  refrigerated: { label: "Refrigerated", icon: "Cold" },
+  frozen: { label: "Frozen", icon: "Frozen" },
+  unassigned: { label: "Unassigned", icon: "Unassigned" },
 };
+
+type PantryCategoryKey =
+  | "fruits"
+  | "vegetables"
+  | "snacks"
+  | "dairy"
+  | "proteins"
+  | "grains"
+  | "beverages"
+  | "other";
+
+const categoryConfig: Array<{ key: PantryCategoryKey; title: string; words: string[] }> = [
+  {
+    key: "fruits",
+    title: "🍎 Fruits",
+    words: ["apple", "banana", "berry", "blueberries", "raspberries", "kiwi", "mango", "orange", "dates", "fruit"],
+  },
+  {
+    key: "vegetables",
+    title: "🥕 Vegetables",
+    words: ["spinach", "carrot", "pepper", "lettuce", "broccoli", "onion", "tomato", "potato", "corn", "vegetable"],
+  },
+  {
+    key: "snacks",
+    title: "🥨 Snacks",
+    words: ["clusters", "granola", "chips", "cracker", "cookie", "snack", "nuts", "almond", "walnut"],
+  },
+  {
+    key: "dairy",
+    title: "🥛 Dairy",
+    words: ["milk", "cheese", "yogurt", "butter", "cream"],
+  },
+  {
+    key: "proteins",
+    title: "🍗 Proteins",
+    words: ["protein", "chicken", "beef", "pork", "salmon", "fish", "egg", "turkey", "meat"],
+  },
+  {
+    key: "grains",
+    title: "🍞 Grains & Bakery",
+    words: ["bread", "croissant", "tortilla", "rice", "pasta", "flour", "oat", "cereal"],
+  },
+  {
+    key: "beverages",
+    title: "🥥 Beverages",
+    words: ["water", "juice", "coffee", "tea", "coconut water"],
+  },
+  {
+    key: "other",
+    title: "📋 Other",
+    words: [],
+  },
+];
+
+function categorizePantryItem(item: PantryLot): PantryCategoryKey {
+  const name = item.display_name.toLowerCase();
+  const match = categoryConfig.find(
+    (category) => category.key !== "other" && category.words.some((word) => name.includes(word))
+  );
+
+  return match?.key ?? "other";
+}
 
 function SummaryCard({
   title,
@@ -84,44 +147,35 @@ function SummaryCard({
   return (
     <div
       style={{
-        background: "rgba(255,255,255,0.72)",
-        backdropFilter: "blur(16px)",
-        border: "1px solid rgba(255,255,255,0.9)",
-        borderRadius: "20px",
-        padding: "28px",
-        boxShadow: "0 4px 24px rgba(30,70,32,0.07)",
+        background: "#fff",
+        border: "1px solid #e5e7eb",
+        borderRadius: "8px",
+        padding: "18px 20px",
+        boxShadow: "0 1px 2px rgba(15,23,42,0.04)",
         position: "relative",
         overflow: "hidden",
-        transition: "transform 0.2s ease, box-shadow 0.2s ease",
-      }}
-      onMouseEnter={(e) => {
-        (e.currentTarget as HTMLDivElement).style.transform = "translateY(-2px)";
-        (e.currentTarget as HTMLDivElement).style.boxShadow = "0 8px 32px rgba(30,70,32,0.12)";
-      }}
-      onMouseLeave={(e) => {
-        (e.currentTarget as HTMLDivElement).style.transform = "translateY(0)";
-        (e.currentTarget as HTMLDivElement).style.boxShadow = "0 4px 24px rgba(30,70,32,0.07)";
       }}
     >
-      <div
-        style={{
-          position: "absolute",
-          top: 0,
-          right: 0,
-          width: "80px",
-          height: "80px",
-          background: `radial-gradient(circle at top right, ${accent}22, transparent 70%)`,
-          borderRadius: "0 20px 0 0",
-        }}
-      />
-      <div style={{ fontSize: "22px", marginBottom: "12px" }}>{icon}</div>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+        <span
+          style={{
+            width: "8px",
+            height: "34px",
+            borderRadius: "999px",
+            background: accent,
+            display: "inline-block",
+          }}
+        />
+        <span style={{ color: "#64748b", fontSize: "12px", fontWeight: 700 }}>{icon}</span>
+      </div>
       <p
         style={{
           fontSize: "11px",
-          fontWeight: 600,
-          letterSpacing: "0.1em",
+          fontWeight: 700,
+          letterSpacing: "0.08em",
           textTransform: "uppercase",
-          color: "#6b7280",
+          color: "#64748b",
+          marginTop: "16px",
         }}
       >
         {title}
@@ -129,27 +183,15 @@ function SummaryCard({
       <p
         style={{
           fontSize: "38px",
-          fontWeight: 700,
-          color: "#0f2910",
+          fontWeight: 800,
+          color: "#0f172a",
           lineHeight: 1,
           marginTop: "8px",
-          fontFamily: "'Georgia', serif",
         }}
       >
         {value}
       </p>
-      <p style={{ fontSize: "12px", color: "#6b7280", marginTop: "8px" }}>{subtitle}</p>
-      <div
-        style={{
-          position: "absolute",
-          bottom: 0,
-          left: 0,
-          width: "100%",
-          height: "3px",
-          background: `linear-gradient(90deg, ${accent}, transparent)`,
-          borderRadius: "0 0 20px 20px",
-        }}
-      />
+      <p style={{ fontSize: "12px", color: "#64748b", marginTop: "8px" }}>{subtitle}</p>
     </div>
   );
 }
@@ -166,12 +208,11 @@ function SectionCard({
   return (
     <div
       style={{
-        background: "rgba(255,255,255,0.72)",
-        backdropFilter: "blur(16px)",
-        border: "1px solid rgba(255,255,255,0.9)",
-        borderRadius: "20px",
-        padding: "28px",
-        boxShadow: "0 4px 24px rgba(30,70,32,0.07)",
+        background: "#fff",
+        border: "1px solid #e5e7eb",
+        borderRadius: "8px",
+        padding: "20px",
+        boxShadow: "0 1px 2px rgba(15,23,42,0.04)",
       }}
     >
       <div
@@ -179,15 +220,16 @@ function SectionCard({
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          marginBottom: "20px",
+          marginBottom: "16px",
         }}
       >
         <h2
           style={{
-            fontSize: "15px",
-            fontWeight: 700,
-            color: "#0f2910",
-            letterSpacing: "-0.01em",
+            fontSize: "13px",
+            fontWeight: 800,
+            color: "#0f172a",
+            letterSpacing: "0.02em",
+            textTransform: "uppercase",
           }}
         >
           {title}
@@ -208,11 +250,12 @@ function FreshnessTag({ state }: { state: PantryLot["freshness_state"] }) {
         alignItems: "center",
         gap: "5px",
         fontSize: "11px",
-        fontWeight: 600,
-        padding: "3px 9px",
+        fontWeight: 800,
+        padding: "3px 8px",
         background: cfg.bg,
         color: cfg.text,
-        borderRadius: "20px",
+        border: `1px solid ${cfg.border}`,
+        borderRadius: "999px",
       }}
     >
       <span
@@ -235,11 +278,12 @@ function PantryItemList({ items }: { items: PantryLot[] }) {
       <div
         style={{
           textAlign: "center",
-          padding: "32px 16px",
-          color: "#9ca3af",
+          padding: "28px 16px",
+          color: "#94a3b8",
           fontSize: "13px",
-          border: "1.5px dashed #d1fae5",
-          borderRadius: "14px",
+          border: "1px dashed #cbd5e1",
+          borderRadius: "8px",
+          background: "#f8fafc",
         }}
       >
         No items yet
@@ -257,10 +301,10 @@ function PantryItemList({ items }: { items: PantryLot[] }) {
           <div
             key={item.id}
             style={{
-              background: "rgba(249,252,249,0.8)",
-              border: "1px solid rgba(220,252,231,0.8)",
-              borderRadius: "14px",
-              padding: "14px 16px",
+              background: "#fff",
+              border: "1px solid #e5e7eb",
+              borderRadius: "8px",
+              padding: "14px",
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
@@ -271,7 +315,7 @@ function PantryItemList({ items }: { items: PantryLot[] }) {
               <div
                 style={{
                   fontWeight: 600,
-                  color: "#0f2910",
+                  color: "#0f172a",
                   fontSize: "14px",
                   whiteSpace: "nowrap",
                   overflow: "hidden",
@@ -280,6 +324,25 @@ function PantryItemList({ items }: { items: PantryLot[] }) {
               >
                 {item.display_name}
               </div>
+              {item.source_store && (
+                <div
+                  style={{
+                    marginTop: "6px",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    width: "fit-content",
+                    fontSize: "11px",
+                    color: "#334155",
+                    background: "#f8fafc",
+                    border: "1px solid #e2e8f0",
+                    borderRadius: "999px",
+                    padding: "2px 8px",
+                    fontWeight: 700,
+                  }}
+                >
+                  {item.source_store}
+                </div>
+              )}
               <div
                 style={{
                   marginTop: "4px",
@@ -290,11 +353,8 @@ function PantryItemList({ items }: { items: PantryLot[] }) {
                 }}
               >
                 <span style={{ fontSize: "11px", color: "#6b7280" }}>
-                  {storageCfg.icon} {storageCfg.label}
+                  {storageCfg.label}
                 </span>
-                {item.source_store && (
-                  <span style={{ fontSize: "11px", color: "#9ca3af" }}>· {item.source_store}</span>
-                )}
               </div>
             </div>
             <div
@@ -320,22 +380,40 @@ function PantryItemList({ items }: { items: PantryLot[] }) {
   );
 }
 
-function PageHeader({ title, subtitle }: { title: string; subtitle: string }) {
+function PageHeader({
+  title,
+  subtitle,
+  action,
+}: {
+  title: string;
+  subtitle: string;
+  action?: ReactNode;
+}) {
   return (
-    <div style={{ marginBottom: "32px" }}>
-      <h1
-        style={{
-          fontSize: "30px",
-          fontWeight: 800,
-          color: "#0f2910",
-          fontFamily: "'Georgia', serif",
-          letterSpacing: "-0.02em",
-          lineHeight: 1.1,
-        }}
-      >
-        {title}
-      </h1>
-      <p style={{ marginTop: "6px", color: "#6b7280", fontSize: "14px" }}>{subtitle}</p>
+    <div
+      style={{
+        marginBottom: "24px",
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "flex-start",
+        gap: "16px",
+      }}
+    >
+      <div>
+        <h1
+          style={{
+            fontSize: "26px",
+            fontWeight: 800,
+            color: "#0f172a",
+            letterSpacing: "-0.01em",
+            lineHeight: 1.1,
+          }}
+        >
+          {title}
+        </h1>
+        <p style={{ marginTop: "6px", color: "#64748b", fontSize: "14px" }}>{subtitle}</p>
+      </div>
+      {action}
     </div>
   );
 }
@@ -357,13 +435,13 @@ function PrimaryButton({
         background: disabled ? "#d1d5db" : "linear-gradient(135deg, #15803d, #166534)",
         color: "#fff",
         border: "none",
-        borderRadius: "12px",
-        padding: "11px 22px",
+        borderRadius: "8px",
+        padding: "11px 18px",
         fontSize: "13px",
-        fontWeight: 600,
+        fontWeight: 800,
         cursor: disabled ? "not-allowed" : "pointer",
         transition: "opacity 0.15s, transform 0.15s",
-        boxShadow: disabled ? "none" : "0 4px 12px rgba(21,128,61,0.3)",
+        boxShadow: disabled ? "none" : "0 1px 2px rgba(15,23,42,0.12)",
         letterSpacing: "0.01em",
       }}
       onMouseEnter={(e) => {
@@ -371,37 +449,6 @@ function PrimaryButton({
       }}
       onMouseLeave={(e) => {
         (e.currentTarget as HTMLButtonElement).style.opacity = "1";
-      }}
-    >
-      {children}
-    </button>
-  );
-}
-
-function OutlineButton({
-  onClick,
-  disabled,
-  children,
-}: {
-  onClick: () => void;
-  disabled?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      style={{
-        background: "transparent",
-        color: disabled ? "#9ca3af" : "#15803d",
-        border: `1.5px solid ${disabled ? "#d1d5db" : "#86efac"}`,
-        borderRadius: "12px",
-        padding: "9px 18px",
-        fontSize: "12px",
-        fontWeight: 600,
-        cursor: disabled ? "not-allowed" : "pointer",
-        transition: "background 0.15s",
-        letterSpacing: "0.01em",
       }}
     >
       {children}
@@ -472,6 +519,9 @@ export default function App() {
   const [page, setPage] = useState<Page>("home");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const [message, setMessage] = useState("Loading...");
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
@@ -483,7 +533,6 @@ export default function App() {
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [receiptUploadMessage, setReceiptUploadMessage] = useState("");
   const [processingReceiptId, setProcessingReceiptId] = useState<string | null>(null);
-  const [convertLoadingId, setConvertLoadingId] = useState<string | null>(null);
   const [parsedItemsByReceipt, setParsedItemsByReceipt] = useState<
     Record<string, ParsedReceiptItemRecord[]>
   >({});
@@ -512,11 +561,18 @@ export default function App() {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setIsPasswordRecovery(true);
+        setMessage("Choose a new password.");
+      }
+
       if (session?.user) {
         setUserId(session.user.id);
         setUserEmail(session.user.email ?? null);
-        setMessage("Signed in.");
+        if (event !== "PASSWORD_RECOVERY") {
+          setMessage("Signed in.");
+        }
       } else {
         setUserId(null);
         setUserEmail(null);
@@ -617,10 +673,94 @@ export default function App() {
     setMessage("Signed in successfully.");
   }
 
+  async function handleForgotPassword() {
+    const trimmedEmail = email.trim();
+
+    if (!trimmedEmail) {
+      setMessage("Enter your email first, then request a password reset.");
+      return;
+    }
+
+    setMessage("Sending password reset email...");
+
+    const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
+      redirectTo: window.location.origin,
+    });
+
+    if (error) {
+      setMessage(`Password reset failed: ${error.message}`);
+      return;
+    }
+
+    setMessage("Password reset email sent. Check your inbox.");
+  }
+
+  async function handleUpdatePassword() {
+    if (newPassword.length < 6) {
+      setMessage("Password must be at least 6 characters.");
+      return;
+    }
+
+    if (newPassword !== confirmNewPassword) {
+      setMessage("Passwords do not match.");
+      return;
+    }
+
+    setMessage("Updating password...");
+
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+
+    if (error) {
+      setMessage(`Password update failed: ${error.message}`);
+      return;
+    }
+
+    setNewPassword("");
+    setConfirmNewPassword("");
+    setIsPasswordRecovery(false);
+    setMode("signin");
+    await supabase.auth.signOut();
+    setMessage("Password updated. Sign in with your new password.");
+  }
+
   async function handleSignOut() {
     await supabase.auth.signOut();
     setPage("home");
     setMessage("Signed out.");
+  }
+
+  async function handleResetPantry() {
+    if (!userId) {
+      setMessage("You must be signed in to reset the pantry.");
+      return;
+    }
+
+    if (pantryLots.length === 0) {
+      setMessage("Your pantry is already clear.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      "Reset Pantry clears all active pantry items from the Freshness and Storage dashboards. Continue?"
+    );
+
+    if (!confirmed) return;
+
+    setMessage("Resetting pantry...");
+
+    const { error } = await supabase
+      .from("pantry_lots")
+      .update({ archived_at: new Date().toISOString() })
+      .eq("user_id", userId)
+      .is("archived_at", null);
+
+    if (error) {
+      setMessage(`Reset pantry failed: ${error.message}`);
+      return;
+    }
+
+    setPantryLots([]);
+    setMessage("Pantry reset. Freshness and storage dashboards are clear.");
   }
 
   async function loadReceiptItems(receiptId: string) {
@@ -639,6 +779,113 @@ export default function App() {
       ...prev,
       [receiptId]: (data ?? []) as ParsedReceiptItemRecord[],
     }));
+  }
+
+  function updateParsedItemState(
+    receiptId: string,
+    itemId: string,
+    patch: Partial<ParsedReceiptItemRecord>
+  ) {
+    setParsedItemsByReceipt((prev) => ({
+      ...prev,
+      [receiptId]: (prev[receiptId] ?? []).map((item) =>
+        item.id === itemId ? { ...item, ...patch } : item
+      ),
+    }));
+  }
+
+  async function saveParsedItem(receiptId: string, itemId: string) {
+    const item = parsedItemsByReceipt[receiptId]?.find((current) => current.id === itemId);
+    if (!item) return;
+
+    const { error } = await supabase
+      .from("receipt_items")
+      .update({
+        normalized_name: item.normalized_name?.trim() || null,
+        quantity: item.quantity,
+        unit: item.unit?.trim() || null,
+        line_price: item.line_price,
+      })
+      .eq("id", itemId)
+      .eq("receipt_id", receiptId);
+
+    if (error) {
+      setReceiptUploadMessage(`Failed to save parsed item: ${error.message}`);
+      return;
+    }
+
+    setReceiptUploadMessage("Parsed item updated.");
+  }
+
+  async function createPantryLotsFromReceiptItems(
+    receipt: ReceiptRecord,
+    receiptItems: ParsedReceiptItemRecord[]
+  ) {
+    if (!userId || receiptItems.length === 0) return { count: 0, error: null as string | null };
+
+    const { data: products, error: productsError } = await supabase
+      .from("products_reference")
+      .select(
+        "id, canonical_name, category, default_storage_type, freshness_min_days, freshness_max_days"
+      );
+
+    if (productsError) {
+      return { count: 0, error: productsError.message };
+    }
+
+    const productList = (products ?? []) as ProductReference[];
+
+    const rows = receiptItems.map((item) => {
+      const baseName = item.normalized_name?.trim() || item.raw_name.trim();
+      const matchedProduct = findMatchingProduct(baseName, productList);
+      const purchasedAt = receipt.purchase_date ?? new Date().toISOString().slice(0, 10);
+      const freshnessState = getFreshnessState(matchedProduct, purchasedAt);
+
+      return {
+        user_id: userId,
+        product_id: matchedProduct?.id ?? null,
+        receipt_item_id: item.id,
+        display_name: toTitleCase(matchedProduct?.canonical_name ?? baseName),
+        source_type: "receipt" as const,
+        source_store: receipt.source_store ?? "Manual Upload",
+        receipt_id: receipt.id,
+        purchased_at: purchasedAt,
+        quantity_original: item.quantity ?? 1,
+        quantity_unit: item.unit ?? "count",
+        estimated_remaining_pct: 100,
+        freshness_state: freshnessState,
+        storage_type: matchedProduct?.default_storage_type ?? null,
+        review_reason:
+          freshnessState === "needs_review"
+            ? matchedProduct
+              ? "Past expected storage timeline; review before using"
+              : "No matching product reference rule found"
+            : null,
+      };
+    });
+
+    const { error: upsertError } = await supabase.from("pantry_lots").upsert(rows, {
+      onConflict: "receipt_item_id",
+      ignoreDuplicates: false,
+    });
+
+    if (upsertError) {
+      return { count: 0, error: upsertError.message };
+    }
+
+    const { data: refreshedPantry, error: pantryError } = await supabase
+      .from("pantry_lots")
+      .select(
+        "id, display_name, source_store, purchased_at, quantity_original, quantity_unit, estimated_remaining_pct, freshness_state, storage_type"
+      )
+      .is("archived_at", null)
+      .order("created_at", { ascending: false });
+
+    if (!pantryError) {
+      setPantryLots((refreshedPantry ?? []) as PantryLot[]);
+    }
+
+    return { count: rows.length, error: null };
   }
 
   async function loadReceipts(currentUserId: string) {
@@ -697,11 +944,14 @@ export default function App() {
       const result = await Tesseract.recognize(imageSource, "eng");
       const extractedText = result.data.text?.trim() ?? "";
       const detectedStore = detectReceiptStore(extractedText);
+      const detectedPurchaseDate = detectReceiptDate(extractedText);
       const sourceStore = detectedStore ?? receipt.source_store ?? "Manual Upload";
+      const purchaseDate =
+        detectedPurchaseDate ?? receipt.purchase_date ?? new Date().toISOString().slice(0, 10);
 
       const { error: updateError } = await supabase
         .from("receipts")
-        .update({ ocr_text: extractedText, source_store: sourceStore })
+        .update({ ocr_text: extractedText, source_store: sourceStore, purchase_date: purchaseDate })
         .eq("id", receipt.id)
         .eq("user_id", userId);
 
@@ -741,14 +991,40 @@ export default function App() {
           setProcessingReceiptId(null);
           return;
         }
+
+        const { data: savedItems, error: savedItemsError } = await supabase
+          .from("receipt_items")
+          .select("id, receipt_id, raw_name, normalized_name, quantity, unit, line_price")
+          .eq("receipt_id", receipt.id)
+          .order("created_at", { ascending: true });
+
+        if (savedItemsError) {
+          setReceiptUploadMessage(`Failed to load saved parsed items: ${savedItemsError.message}`);
+          setProcessingReceiptId(null);
+          return;
+        }
+
+        const pantryResult = await createPantryLotsFromReceiptItems(
+          { ...receipt, source_store: sourceStore, purchase_date: purchaseDate },
+          (savedItems ?? []) as ParsedReceiptItemRecord[]
+        );
+
+        if (pantryResult.error) {
+          setReceiptUploadMessage(`Failed to auto-create pantry lots: ${pantryResult.error}`);
+          setProcessingReceiptId(null);
+          return;
+        }
       }
 
       await loadReceipts(userId);
 
       if (parsedItems.length > 0) {
         const storeMessage = detectedStore ? `${detectedStore} was detected` : "store was not detected";
+        const dateMessage = detectedPurchaseDate
+          ? `purchase date ${detectedPurchaseDate} was detected`
+          : "purchase date was not detected";
         setReceiptUploadMessage(
-          `Receipt uploaded, OCR completed, ${storeMessage}, and ${parsedItems.length} grocery item(s) were parsed.`
+          `Receipt uploaded, OCR completed, ${storeMessage}, ${dateMessage}, and ${parsedItems.length} grocery item(s) were added to PantryPal.`
         );
       } else {
         setReceiptUploadMessage(
@@ -815,91 +1091,6 @@ export default function App() {
     await runOcrAndParseForReceipt(insertedReceipt as ReceiptRecord, receiptFile);
   }
 
-  async function handleConvertReceiptToPantry(receipt: ReceiptRecord) {
-    if (!userId) {
-      setReceiptUploadMessage("You must be signed in.");
-      return;
-    }
-
-    const receiptItems = parsedItemsByReceipt[receipt.id] ?? [];
-    if (receiptItems.length === 0) {
-      setReceiptUploadMessage("No parsed grocery items found for this receipt.");
-      return;
-    }
-
-    setConvertLoadingId(receipt.id);
-    setReceiptUploadMessage("Converting parsed items into pantry lots...");
-
-    const { data: products, error: productsError } = await supabase
-      .from("products_reference")
-      .select(
-        "id, canonical_name, category, default_storage_type, freshness_min_days, freshness_max_days"
-      );
-
-    if (productsError) {
-      setReceiptUploadMessage(`Failed to load product rules: ${productsError.message}`);
-      setConvertLoadingId(null);
-      return;
-    }
-
-    const productList = (products ?? []) as ProductReference[];
-
-    const rows = receiptItems.map((item) => {
-      const baseName = item.normalized_name?.trim() || item.raw_name.trim();
-      const matchedProduct = findMatchingProduct(baseName, productList);
-      const purchasedAt = receipt.purchase_date ?? new Date().toISOString().slice(0, 10);
-      const freshnessState = getFreshnessState(matchedProduct, purchasedAt);
-
-      return {
-        user_id: userId,
-        product_id: matchedProduct?.id ?? null,
-        receipt_item_id: item.id,
-        display_name: toTitleCase(baseName),
-        source_type: "receipt" as const,
-        source_store: receipt.source_store ?? "Manual Upload",
-        receipt_id: receipt.id,
-        purchased_at: purchasedAt,
-        quantity_original: item.quantity ?? 1,
-        quantity_unit: item.unit ?? "count",
-        estimated_remaining_pct: 100,
-        freshness_state: freshnessState,
-        storage_type: matchedProduct?.default_storage_type ?? null,
-        review_reason:
-          freshnessState === "needs_review"
-            ? matchedProduct
-              ? "Past expected storage timeline; review before using"
-              : "No matching product reference rule found"
-            : null,
-      };
-    });
-
-    const { error: upsertError } = await supabase.from("pantry_lots").upsert(rows, {
-      onConflict: "receipt_item_id",
-      ignoreDuplicates: false,
-    });
-
-    if (upsertError) {
-      setReceiptUploadMessage(`Failed to create pantry lots: ${upsertError.message}`);
-      setConvertLoadingId(null);
-      return;
-    }
-
-    const { data: refreshedPantry, error: pantryError } = await supabase
-      .from("pantry_lots")
-      .select(
-        "id, display_name, source_store, purchased_at, quantity_original, quantity_unit, estimated_remaining_pct, freshness_state, storage_type"
-      )
-      .is("archived_at", null)
-      .order("created_at", { ascending: false });
-
-    if (!pantryError) {
-      setPantryLots((refreshedPantry ?? []) as PantryLot[]);
-    }
-
-    setReceiptUploadMessage("Pantry lots created successfully.");
-    setConvertLoadingId(null);
-  }
-
   const freshItems = useMemo(
     () => pantryLots.filter((item) => item.freshness_state === "fresh"),
     [pantryLots]
@@ -924,6 +1115,24 @@ export default function App() {
     () => pantryLots.filter((item) => item.storage_type === "frozen"),
     [pantryLots]
   );
+  const categorizedItems = useMemo(() => {
+    const groups = Object.fromEntries(
+      categoryConfig.map((category) => [category.key, [] as PantryLot[]])
+    ) as Record<PantryCategoryKey, PantryLot[]>;
+
+    for (const item of pantryLots) {
+      groups[categorizePantryItem(item)].push(item);
+    }
+
+    return groups;
+  }, [pantryLots]);
+  const visibleCategoryConfig = useMemo(() => {
+    const activeCategories = categoryConfig.filter(
+      (category) => categorizedItems[category.key].length > 0
+    );
+
+    return activeCategories.length > 0 ? activeCategories : categoryConfig.slice(0, 4);
+  }, [categorizedItems]);
 
   function renderPage() {
     if (loadingPantry) {
@@ -944,6 +1153,27 @@ export default function App() {
             <PageHeader
               title="PantryPal Dashboard"
               subtitle="Track groceries by freshness and storage placement."
+              action={
+                <button
+                  type="button"
+                  onClick={handleResetPantry}
+                  disabled={pantryLots.length === 0}
+                  style={{
+                    border: `1px solid ${pantryLots.length === 0 ? "#e5e7eb" : "#fecaca"}`,
+                    background: pantryLots.length === 0 ? "#f9fafb" : "#fff",
+                    color: pantryLots.length === 0 ? "#9ca3af" : "#b91c1c",
+                    borderRadius: "8px",
+                    padding: "10px 14px",
+                    fontSize: "12px",
+                    fontWeight: 800,
+                    cursor: pantryLots.length === 0 ? "not-allowed" : "pointer",
+                    boxShadow: "none",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Reset Pantry
+                </button>
+              }
             />
             <div
               style={{
@@ -953,10 +1183,10 @@ export default function App() {
                 marginBottom: "28px",
               }}
             >
-              <SummaryCard title="Fresh Items" value={String(freshItems.length)} subtitle="Active fresh items" accent="#4ade80" icon="🥬" />
-              <SummaryCard title="Expiring Soon" value={String(expiringSoonItems.length)} subtitle="Needs attention soon" accent="#fb923c" icon="⏳" />
-              <SummaryCard title="Needs Review" value={String(needsReviewItems.length)} subtitle="May be old or uncertain" accent="#a78bfa" icon="🔍" />
-              <SummaryCard title="Receipts Imported" value={String(receipts.length)} subtitle="Uploaded or synced" accent="#38bdf8" icon="🧾" />
+              <SummaryCard title="Fresh Items" value={String(freshItems.length)} subtitle="Active fresh items" accent="#16a34a" icon="Fresh" />
+              <SummaryCard title="Expiring Soon" value={String(expiringSoonItems.length)} subtitle="Needs attention soon" accent="#d97706" icon="Soon" />
+              <SummaryCard title="Needs Review" value={String(needsReviewItems.length)} subtitle="May be old or uncertain" accent="#7c3aed" icon="Review" />
+              <SummaryCard title="Receipts Imported" value={String(receipts.length)} subtitle="Uploaded or synced" accent="#0284c7" icon="Receipts" />
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px" }}>
@@ -964,13 +1194,13 @@ export default function App() {
                 <PantryItemList items={expiringSoonItems} />
               </SectionCard>
 
-              <SectionCard title="📊 Quick Overview">
+              <SectionCard title="📊 Storage Summary">
                 <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                   {[
-                    { label: "Shelf Items", count: shelfItems.length, icon: "📦", color: "#d97706" },
-                    { label: "Refrigerated Items", count: refrigeratedItems.length, icon: "❄️", color: "#0284c7" },
-                    { label: "Frozen Items", count: frozenItems.length, icon: "🧊", color: "#7c3aed" },
-                  ].map(({ label, count, icon, color }) => (
+                    { label: "Shelf Items", count: shelfItems.length, color: "#334155" },
+                    { label: "Refrigerated Items", count: refrigeratedItems.length, color: "#0284c7" },
+                    { label: "Frozen Items", count: frozenItems.length, color: "#7c3aed" },
+                  ].map(({ label, count, color }) => (
                     <div
                       key={label}
                       style={{
@@ -978,20 +1208,19 @@ export default function App() {
                         alignItems: "center",
                         justifyContent: "space-between",
                         padding: "14px 16px",
-                        borderRadius: "14px",
-                        background: "rgba(249,252,249,0.8)",
-                        border: "1px solid rgba(220,252,231,0.8)",
+                        borderRadius: "8px",
+                        background: "#f8fafc",
+                        border: "1px solid #e5e7eb",
                       }}
                     >
                       <span style={{ fontSize: "13px", color: "#374151", fontWeight: 500 }}>
-                        {icon} {label}
+                        {label}
                       </span>
                       <span
                         style={{
                           fontSize: "20px",
                           fontWeight: 700,
                           color,
-                          fontFamily: "'Georgia', serif",
                         }}
                       >
                         {count}
@@ -1008,7 +1237,7 @@ export default function App() {
         return (
           <div>
             <PageHeader title="Freshness Tracker" subtitle="Group items by freshness state." />
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "20px" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(280px, 1fr))", gap: "20px" }}>
               <SectionCard title="🥬 Fresh">
                 <PantryItemList items={freshItems} />
               </SectionCard>
@@ -1026,7 +1255,7 @@ export default function App() {
         return (
           <div>
             <PageHeader title="Storage Overview" subtitle="Group items by where they belong." />
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "20px" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(280px, 1fr))", gap: "20px" }}>
               <SectionCard title="📦 Shelf">
                 <PantryItemList items={shelfItems} />
               </SectionCard>
@@ -1036,6 +1265,33 @@ export default function App() {
               <SectionCard title="🧊 Frozen">
                 <PantryItemList items={frozenItems} />
               </SectionCard>
+            </div>
+          </div>
+        );
+
+      case "categories":
+        return (
+          <div>
+            <PageHeader
+              title="Category Overview"
+              subtitle="See what fruits, vegetables, snacks, staples, and other grocery groups you have."
+            />
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))",
+                alignItems: "start",
+                gap: "16px",
+              }}
+            >
+              {visibleCategoryConfig.map((category) => (
+                <SectionCard
+                  key={category.key}
+                  title={`${category.title} (${categorizedItems[category.key].length})`}
+                >
+                  <PantryItemList items={categorizedItems[category.key]} />
+                </SectionCard>
+              ))}
             </div>
           </div>
         );
@@ -1056,21 +1312,21 @@ export default function App() {
                 marginBottom: "20px",
               }}
             >
-              <SectionCard title="📤 Receipt Upload">
+              <SectionCard title="📤 Receipt Intake">
                 <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
                   <label
                     style={{
                       display: "block",
-                      border: "2px dashed #86efac",
-                      borderRadius: "14px",
+                      border: "1px dashed #cbd5e1",
+                      borderRadius: "8px",
                       padding: "20px",
                       textAlign: "center",
                       cursor: "pointer",
-                      background: "rgba(240,253,244,0.6)",
+                      background: "#f8fafc",
                     }}
                   >
-                    <div style={{ fontSize: "24px", marginBottom: "6px" }}>📎</div>
-                    <div style={{ fontSize: "13px", color: "#15803d", fontWeight: 600 }}>
+                    <div style={{ fontSize: "12px", color: "#64748b", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: "6px" }}>Receipt Image</div>
+                    <div style={{ fontSize: "13px", color: "#166534", fontWeight: 700 }}>
                       Choose receipt image
                     </div>
                     <div style={{ fontSize: "11px", color: "#9ca3af", marginTop: "4px" }}>
@@ -1135,9 +1391,9 @@ export default function App() {
                         alignItems: "center",
                         justifyContent: "space-between",
                         padding: "14px 16px",
-                        borderRadius: "14px",
-                        background: "rgba(249,252,249,0.8)",
-                        border: "1px solid rgba(220,252,231,0.8)",
+                        borderRadius: "8px",
+                        background: "#f8fafc",
+                        border: "1px solid #e5e7eb",
                       }}
                     >
                       <span style={{ fontSize: "13px", color: "#374151", fontWeight: 500 }}>
@@ -1169,8 +1425,8 @@ export default function App() {
                     padding: "40px",
                     color: "#9ca3af",
                     fontSize: "13px",
-                    border: "1.5px dashed #d1fae5",
-                    borderRadius: "14px",
+                    border: "1px dashed #cbd5e1",
+                    borderRadius: "8px",
                   }}
                 >
                   No receipts uploaded yet
@@ -1181,50 +1437,47 @@ export default function App() {
                     <div
                       key={receipt.id}
                       style={{
-                        border: "1px solid rgba(220,252,231,0.8)",
-                        borderRadius: "16px",
+                        border: "1px solid #e5e7eb",
+                        borderRadius: "8px",
                         overflow: "hidden",
-                        background: "rgba(249,252,249,0.6)",
+                        background: "#fff",
                       }}
                     >
                       <div
                         style={{
                           padding: "16px 20px",
-                          borderBottom: "1px solid rgba(220,252,231,0.6)",
+                          borderBottom: "1px solid #e5e7eb",
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "space-between",
                         }}
                       >
                         <div>
-                          <div style={{ fontWeight: 700, color: "#0f2910", fontSize: "14px" }}>
+                          <div style={{ fontWeight: 800, color: "#0f172a", fontSize: "14px" }}>
                             {receipt.source_store ?? "Unknown Source"}
                           </div>
-                          <div style={{ fontSize: "11px", color: "#9ca3af", marginTop: "2px" }}>
+                          <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px" }}>
                             Purchase Date: {receipt.purchase_date ?? "Not set"}
                           </div>
                         </div>
 
-                        <div style={{ display: "flex", gap: "8px" }}>
-                          <OutlineButton
-                            onClick={() => handleConvertReceiptToPantry(receipt)}
-                            disabled={
-                              convertLoadingId === receipt.id ||
-                              !(parsedItemsByReceipt[receipt.id]?.length)
-                            }
+                        {processingReceiptId === receipt.id && (
+                          <span
+                            style={{
+                              fontSize: "11px",
+                              fontWeight: 700,
+                              padding: "4px 10px",
+                              background: "#eff6ff",
+                              color: "#1d4ed8",
+                              borderRadius: "999px",
+                            }}
                           >
-                            {convertLoadingId === receipt.id ? "Adding to Pantry..." : "Add to Pantry"}
-                          </OutlineButton>
-                        </div>
+                            Processing
+                          </span>
+                        )}
                       </div>
 
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0" }}>
-                        <div
-                          style={{
-                            padding: "16px 20px",
-                            borderRight: "1px solid rgba(220,252,231,0.6)",
-                          }}
-                        >
+                      <div style={{ padding: "16px 20px" }}>
                           <div
                             style={{
                               fontSize: "11px",
@@ -1235,43 +1488,7 @@ export default function App() {
                               marginBottom: "10px",
                             }}
                           >
-                            OCR Text
-                          </div>
-                          <pre
-                            style={{
-                              whiteSpace: "pre-wrap",
-                              wordBreak: "break-word",
-                              fontSize: "11px",
-                              color: "#374151",
-                              maxHeight: "160px",
-                              overflowY: "auto",
-                              lineHeight: 1.6,
-                            }}
-                          >
-                            {receipt.ocr_text?.trim() ? (
-                              receipt.ocr_text
-                            ) : (
-                              <span style={{ color: "#9ca3af", fontStyle: "italic" }}>
-                                {processingReceiptId === receipt.id
-                                  ? "OCR is running automatically..."
-                                  : "No OCR text yet"}
-                              </span>
-                            )}
-                          </pre>
-                        </div>
-
-                        <div style={{ padding: "16px 20px" }}>
-                          <div
-                            style={{
-                              fontSize: "11px",
-                              fontWeight: 700,
-                              color: "#6b7280",
-                              letterSpacing: "0.08em",
-                              textTransform: "uppercase",
-                              marginBottom: "10px",
-                            }}
-                          >
-                            Parsed Grocery Items
+                            Grocery Items Bought
                           </div>
 
                           {parsedItemsByReceipt[receipt.id]?.length ? (
@@ -1280,7 +1497,7 @@ export default function App() {
                                 display: "flex",
                                 flexDirection: "column",
                                 gap: "6px",
-                                maxHeight: "160px",
+                                maxHeight: "260px",
                                 overflowY: "auto",
                               }}
                             >
@@ -1288,22 +1505,93 @@ export default function App() {
                                 <div
                                   key={item.id}
                                   style={{
+                                    display: "grid",
+                                    gridTemplateColumns: "minmax(180px, 1fr) 88px 92px 92px",
+                                    gap: "10px",
+                                    alignItems: "center",
                                     background: "#fff",
                                     border: "1px solid #e5e7eb",
-                                    borderRadius: "10px",
-                                    padding: "8px 12px",
+                                    borderRadius: "8px",
+                                    padding: "10px 12px",
                                   }}
                                 >
-                                  <div style={{ fontWeight: 600, color: "#0f2910", fontSize: "12px" }}>
-                                    {item.normalized_name || item.raw_name}
-                                  </div>
-                                  <div style={{ fontSize: "11px", color: "#9ca3af", marginTop: "2px" }}>
-                                    Qty: {item.quantity ?? "–"} {item.unit ?? ""} · Price:{" "}
-                                    {item.line_price ?? "–"}
-                                  </div>
-                                  <div style={{ fontSize: "10px", color: "#cbd5e1", marginTop: "4px" }}>
-                                    Raw: {item.raw_name}
-                                  </div>
+                                  <input
+                                    value={item.normalized_name ?? ""}
+                                    onChange={(event) =>
+                                      updateParsedItemState(receipt.id, item.id, {
+                                        normalized_name: event.target.value,
+                                      })
+                                    }
+                                    onBlur={() => saveParsedItem(receipt.id, item.id)}
+                                    aria-label="Parsed grocery name"
+                                    style={{
+                                      width: "100%",
+                                      minWidth: 0,
+                                      border: "1px solid #e5e7eb",
+                                      borderRadius: "8px",
+                                      padding: "7px 9px",
+                                      color: "#0f172a",
+                                      fontSize: "12px",
+                                      fontWeight: 700,
+                                      outline: "none",
+                                    }}
+                                  />
+                                  <input
+                                    value={item.quantity ?? ""}
+                                    onChange={(event) => {
+                                      const value = Number.parseFloat(event.target.value);
+                                      updateParsedItemState(receipt.id, item.id, {
+                                        quantity: Number.isNaN(value) ? null : value,
+                                      });
+                                    }}
+                                    onBlur={() => saveParsedItem(receipt.id, item.id)}
+                                    aria-label="Parsed grocery quantity"
+                                    placeholder="Qty"
+                                    style={{
+                                      minWidth: 0,
+                                      border: "1px solid #e5e7eb",
+                                      borderRadius: "8px",
+                                      padding: "7px 9px",
+                                      fontSize: "11px",
+                                    }}
+                                  />
+                                  <input
+                                    value={item.unit ?? ""}
+                                    onChange={(event) =>
+                                      updateParsedItemState(receipt.id, item.id, {
+                                        unit: event.target.value,
+                                      })
+                                    }
+                                    onBlur={() => saveParsedItem(receipt.id, item.id)}
+                                    aria-label="Parsed grocery unit"
+                                    placeholder="Unit"
+                                    style={{
+                                      minWidth: 0,
+                                      border: "1px solid #e5e7eb",
+                                      borderRadius: "8px",
+                                      padding: "7px 9px",
+                                      fontSize: "11px",
+                                    }}
+                                  />
+                                  <input
+                                    value={item.line_price ?? ""}
+                                    onChange={(event) => {
+                                      const value = Number.parseFloat(event.target.value);
+                                      updateParsedItemState(receipt.id, item.id, {
+                                        line_price: Number.isNaN(value) ? null : value,
+                                      });
+                                    }}
+                                    onBlur={() => saveParsedItem(receipt.id, item.id)}
+                                    aria-label="Parsed grocery price"
+                                    placeholder="Price"
+                                    style={{
+                                      minWidth: 0,
+                                      border: "1px solid #e5e7eb",
+                                      borderRadius: "8px",
+                                      padding: "7px 9px",
+                                      fontSize: "11px",
+                                    }}
+                                  />
                                 </div>
                               ))}
                             </div>
@@ -1314,7 +1602,6 @@ export default function App() {
                                 : "No parsed items yet"}
                             </span>
                           )}
-                        </div>
                       </div>
                     </div>
                   ))}
@@ -1331,7 +1618,7 @@ export default function App() {
               title="History"
               subtitle="View older receipts, pantry items, and archived activity."
             />
-            <SectionCard title="↺ Recent Activity">
+            <SectionCard title="Recent Activity">
               <div
                 style={{
                   textAlign: "center",
@@ -1352,7 +1639,7 @@ export default function App() {
         return (
           <div>
             <PageHeader title="Settings" subtitle="Manage account and PantryPal preferences." />
-            <SectionCard title="⊙ Account">
+            <SectionCard title="Account">
               <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
                 <div
                   style={{
@@ -1395,6 +1682,85 @@ export default function App() {
       default:
         return null;
     }
+  }
+
+  if (isPasswordRecovery) {
+    return (
+      <div
+        style={{
+          minHeight: "100vh",
+          background:
+            "radial-gradient(circle at top left, rgba(220,252,231,0.9), rgba(248,250,252,1) 45%, rgba(255,255,255,1) 100%)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: "24px",
+        }}
+      >
+        <div
+          style={{
+            width: "100%",
+            maxWidth: "440px",
+            background: "rgba(255,255,255,0.78)",
+            backdropFilter: "blur(20px)",
+            border: "1px solid rgba(255,255,255,0.9)",
+            borderRadius: "24px",
+            padding: "36px",
+            boxShadow: "0 12px 40px rgba(30,70,32,0.08)",
+          }}
+        >
+          <div style={{ textAlign: "center", marginBottom: "24px" }}>
+            <div style={{ fontSize: "40px", marginBottom: "10px" }}>ðŸŒ¿</div>
+            <h1
+              style={{
+                fontSize: "32px",
+                fontWeight: 800,
+                color: "#0f2910",
+                fontFamily: "'Georgia', serif",
+                letterSpacing: "-0.02em",
+              }}
+            >
+              Set New Password
+            </h1>
+            <p style={{ marginTop: "8px", color: "#6b7280", fontSize: "14px" }}>{message}</p>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+            <input
+              type="password"
+              placeholder="New password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              style={{
+                width: "100%",
+                borderRadius: "12px",
+                border: "1px solid #d1d5db",
+                padding: "14px 16px",
+                fontSize: "14px",
+                outline: "none",
+              }}
+            />
+
+            <input
+              type="password"
+              placeholder="Confirm new password"
+              value={confirmNewPassword}
+              onChange={(e) => setConfirmNewPassword(e.target.value)}
+              style={{
+                width: "100%",
+                borderRadius: "12px",
+                border: "1px solid #d1d5db",
+                padding: "14px 16px",
+                fontSize: "14px",
+                outline: "none",
+              }}
+            />
+
+            <PrimaryButton onClick={handleUpdatePassword}>Update Password</PrimaryButton>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (!userEmail) {
@@ -1505,6 +1871,25 @@ export default function App() {
             <PrimaryButton onClick={handleAuth}>
               {mode === "signup" ? "Create Account" : "Sign In"}
             </PrimaryButton>
+
+            {mode === "signin" && (
+              <button
+                type="button"
+                onClick={handleForgotPassword}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: "#166534",
+                  cursor: "pointer",
+                  fontSize: "13px",
+                  fontWeight: 700,
+                  padding: "4px 0",
+                  textAlign: "center",
+                }}
+              >
+                Forgot password?
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -1522,16 +1907,16 @@ export default function App() {
       <div style={{ display: "flex", minHeight: "100vh" }}>
         <aside
           style={{
-            width: "280px",
-            padding: "28px 22px",
-            borderRight: "1px solid rgba(220,252,231,0.8)",
-            background: "rgba(255,255,255,0.72)",
+            width: "264px",
+            padding: "24px 18px",
+            borderRight: "1px solid #e5e7eb",
+            background: "#fff",
             backdropFilter: "blur(18px)",
           }}
         >
           <div style={{ marginBottom: "28px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-              <div style={{ fontSize: "28px" }}>🌿</div>
+              <div style={{ width: "34px", height: "34px", borderRadius: "8px", background: "#166534", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "14px", fontWeight: 900 }}>PP</div>
               <div>
                 <h1
                   style={{
@@ -1544,7 +1929,7 @@ export default function App() {
                 >
                   PantryPal
                 </h1>
-                <p style={{ fontSize: "12px", color: "#6b7280", marginTop: "2px" }}>{userEmail}</p>
+                <p style={{ fontSize: "12px", color: "#64748b", marginTop: "2px" }}>{userEmail}</p>
               </div>
             </div>
           </div>
@@ -1573,7 +1958,7 @@ export default function App() {
                     transition: "all 0.15s ease",
                   }}
                 >
-                  <span style={{ width: "18px", textAlign: "center" }}>{item.icon}</span>
+                  <span style={{ width: "22px", height: "22px", borderRadius: "6px", background: active ? "#dcfce7" : "#f1f5f9", color: active ? "#166534" : "#64748b", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: "11px", fontWeight: 900 }}>{item.icon}</span>
                   <span>{item.label}</span>
                 </button>
               );
@@ -1581,8 +1966,9 @@ export default function App() {
           </nav>
         </aside>
 
-        <main style={{ flex: 1, padding: "34px" }}>{renderPage()}</main>
+        <main style={{ flex: 1, padding: "28px 32px", overflow: "auto" }}>{renderPage()}</main>
       </div>
     </div>
   );
 }
+

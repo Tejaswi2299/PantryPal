@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "test:receipt-parser": "node scripts/test-receipt-parser.mjs",
     "lint": "eslint .",
     "preview": "vite preview"
   },
